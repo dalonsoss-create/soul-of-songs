@@ -38,18 +38,19 @@
   }
   const narrative = /wrote|written|inspir|recor(?:ded|ding)|recalled|studio|compos|grab[óoa]|escrib|compus|estudio|entrevista|producer|productor|session|demo/i;
   async function press([name,host,lang], term, artist, signal) {
-    const params = new URLSearchParams({search:term,per_page:'5',orderby:'relevance',_fields:'id,title,link,excerpt','search_columns[]':'post_title'});
+    const params = new URLSearchParams({search:term,per_page:'15',orderby:'relevance',_fields:'id,title,link,excerpt','search_columns[]':'post_title'});
     const posts = await json('https://' + host + '/wp-json/wp/v2/posts?' + params,signal);
     const wanted = fold(term);
+    const unrelated = /lawsuit|trial|prosecut|reschedul|\btour\b|concert dates|add.{0,12}dates|\bsued\b|stolen|autobiograf|biopic|documental|laurel canyon|película|hemeroteca|subasta/i;
     const matches = posts.map(post => ({id:post.id,title:plain(post.title.rendered), copy:plain(post.excerpt?.rendered), url:post.link}))
-      .filter(post => post.url.startsWith('https://') && fold(post.title).includes(wanted));
+      .filter(post => post.url.startsWith('https://') && fold(post.title).includes(wanted) && !unrelated.test(post.title+' '+post.copy));
     const ranked = matches.map(post => {
       const text = post.title + ' ' + post.copy;
       const credit = artist && fold(text).includes(fold(artist));
       const score = (credit ? 4 : 0) + (narrative.test(text) ? 2 : 0) + (/story behind|how .* wrote|making of|historia de|meaning behind|cómo se/i.test(text) ? 2 : 0);
       return {...post,score};
     }).sort((a,b) => b.score-a.score);
-    const best = ranked[0];
+    const best = ranked.find(post => post.score >= 2 || /\/stories\/|\/interviews\/|music-features/.test(post.url));
     if (!best) return null;
     if (name !== 'Rolling Stone') {
       try {
@@ -66,6 +67,23 @@
       } catch { /* The search result still has the publisher's excerpt. */ }
     }
     return {...best,name,lang};
+  }
+  async function archiveArticle(term, signal) {
+    const host = 'www.thisdayinmusic.com';
+    const base = 'https://' + host + '/wp-json/wp/v2/';
+    const params = new URLSearchParams({search:term,per_page:'4',subtype:'post'});
+    const found = await json(base + 'search?' + params,signal);
+    const wanted = fold(term);
+    for (const result of found.slice(0,3)) {
+      if (!result.url.startsWith('https://' + host + '/')) continue;
+      const data = await json(base+'posts/'+result.id+'?_fields=content',signal);
+      if (data.content?.protected || !data.content?.rendered) continue;
+      const doc = new DOMParser().parseFromString(data.content.rendered,'text/html');
+      const relevant = [...doc.querySelectorAll('p')].map(p => p.textContent.trim()).filter(p => fold(p).includes(wanted) && narrative.test(p));
+      if (!relevant.length) continue;
+      const passage = relevant.map(excerpt).find(Boolean);
+      return {title:plain(result.title),url:result.url,copy:passage || '',lang:'en',name:'This Day in Music'};
+    }
   }
   function excerpt(text) {
     const parts = text.match(/[^.!?]+[.!?]+(?=\s|$)/g) || [];
@@ -92,8 +110,10 @@
     const current = () => root._abort === controller;
     let hits=0, failed=0;
     const timer = setTimeout(() => controller.abort(),16000);
-    const tasks = outlets.map(async outlet => {
-      const post = await press(outlet,term,artist,signal);
+    const requests = outlets.map(outlet => press(outlet,term,artist,signal));
+    requests.push(archiveArticle(term,signal));
+    const tasks = requests.map(async request => {
+      const post = await request;
       if (!post || !current()) return;
       hits++;
       const item = element('li','');
