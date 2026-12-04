@@ -69,7 +69,12 @@ const SongReader = (() => {
           if(kind==='origin' && !/inspir|a r[aá][ií]z|tras |al (?:ver|conocer|escuchar|perder)|mientras|cuando|despu[eé]s|durante|en memoria|en homenaje|para (?:su|una|un|la)|a su |a la memoria|sobre |recuerdo|grief|loss|written about|after |while |when |following|prompted|in response|came up with|in memory|tribute|for (his|her|the)|about (his|her|a |the )/i.test(sentence)) continue;
           const previous=sentences[i-1];
           const addContext=/^(él|ella|esto|este|esta|he |she |it |they |this |the latter)/i.test(sentence) && previous && previous.length<215;
-          const passage=addContext?previous+' '+sentence:sentence;
+          const next=sentences[i+1];
+          const contextual=/inspir|significado|composi|background|writing|letra|lyrics|tem[aá]tica|origen/i.test(section);
+          const collected=[sentence];
+          if(addContext || (contextual && previous && previous.length<250))collected.unshift(previous);
+          if(contextual && next && next.length<300)collected.push(next);
+          const passage=collected.join(' ');
           const score=(/inspir|significado|composi|background|writing|letra|lyrics|tem[aá]tica|origen/i.test(section)?4:0)
              + (links.length?3:0) + (lang==='es'?3:0) + (kind==='origin' && /inspir|surgi|naci|after|al (ver|leer)|tras |mientras|cuando/i.test(sentence)?5:0)
              + (kind==='meaning' && /trata|habla de|relata|is about|tells the story|met[aá]for|tema de/i.test(sentence)?4:0)
