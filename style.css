@@ -104,3 +104,10 @@ summary { cursor: pointer }
 #research li, article > section li { margin: 10px 0 }
 #research a, article > section a { color: var(--pink) }
 #research [role=status], article > section [role=status] { font: .95rem/1.5 system-ui; color: var(--muted) }
+
+#more { max-width: 760px; padding: 18px 0 42px; scroll-margin-top: 20px }
+#answer section { padding: 12px 0; border-top: 1px solid var(--line) }
+#answer h3 { margin: 8px 0; color: var(--pink); font-size: 1.15rem }
+#answer p { margin: 8px 0; font: 1.16rem/1.65 Georgia,serif }
+#answer small { text-transform:none; letter-spacing:normal; font-weight:normal; color:var(--muted) }
+#more details { max-width:100%; margin:22px 0 } #choices button {display:block;margin:8px 0;text-align:left}

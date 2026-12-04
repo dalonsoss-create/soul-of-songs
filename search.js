@@ -1,129 +1,128 @@
 const query = document.querySelector('#query');
 const cards = [...document.querySelectorAll('.card')];
-const count = document.querySelector('#count');
-const empty = document.querySelector('#empty');
 const more = document.querySelector('#more');
 const statusText = document.querySelector('#status');
-const articles = document.querySelector('#articles');
-let currentRequest;
-
-function normalize(text) {
-  return text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-}
-
+const answer = document.querySelector('#answer');
+const choices = document.querySelector('#choices');
+const evidence = document.querySelector('#evidence');
+const heading = document.querySelector('#answer-title');
+const norm = s => s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const el = (tag,text) => Object.assign(document.createElement(tag),{textContent:text});
+function link(label,url) {const a=el('a',label);a.href=url;return a;}
+let request;
 function filter() {
-  currentRequest?.abort();
-  more.hidden = true;
-  const term = normalize(query.value);
-  const words = term.split(' ');
-  let matches = 0;
-  for (const card of cards) {
-    const titleAndArtist = normalize(card.dataset.search);
-    card.hidden = !words.every(word => titleAndArtist.includes(word));
-    if (!card.hidden) matches++;
-  }
-  count.textContent = term ? matches + (matches === 1 ? ' historia en la colección' : ' historias en la colección') : '';
-  empty.hidden = matches !== 0;
+  request?.abort();
+  document.querySelector('#research')._abort?.abort();
+  more.hidden=true;
+  const term=norm(query.value);
+  for(const card of cards) card.hidden=!term.split(' ').every(w=>norm(card.dataset.search).includes(w));
+  document.querySelector('#empty').hidden=!term || cards.some(c=>!c.hidden);
+  document.querySelector('#count').textContent='';
 }
-
-const musical = /canci[oó]n|sencillo|cantante|cantautor|compositor|banda de|songwriter|single by|song by|song recorded|song written|rock band/i;
-
-async function findPages(term, language, signal) {
-  const params = new URLSearchParams({
-    action: 'query', generator: 'search', gsrsearch: term, gsrlimit: '7',
-    prop: 'extracts|pageprops', exintro: '1', explaintext: '1', exlimit: '7', exsectionformat: 'wiki',
-    format: 'json', formatversion: '2', origin: '*'
+function reset(){query.value='';filter();query.focus();query.scrollIntoView({block:'center'});}
+function begin(){
+  request?.abort();request=new AbortController();
+  answer.replaceChildren();choices.replaceChildren();evidence.open=false;
+  document.querySelector('#research').replaceChildren();
+  document.querySelector('#empty').hidden=true;
+  more.hidden=false;
+  heading.textContent=query.value.trim();
+  return request;
+}
+function sources(section,p){
+  const small=el('small','');
+  small.append(link(p.lang==='es'?'Pasaje en español':'Pasaje en inglés',p.url),document.createTextNode(' · '),link('CC BY-SA','https://creativecommons.org/licenses/by-sa/4.0/'));
+  const ref=p.links[0];
+  if(ref)small.append(document.createTextNode(' · Referencia del pasaje: '),link(ref.label||new URL(ref.url).hostname,ref.url));
+  section.append(small);
+}
+function research(term){
+  window.songResearch(document.querySelector('#research'),term,'',claim=>{
+    if(more.hidden || !claim.text) return;
+    const origin=/inspir|escribi[oó].*(?:tras|cuando|despu[eé]s|mientras)|wrote.*(?:after|while)|surgi[oó]/i.test(claim.text);
+    const meaning=/song is about|canci[oó]n (?:habla|trata)|tells the story|narra la historia/i.test(claim.text);
+    if(!origin && !meaning)return;
+    const id=origin?'origin':'meaning';
+    const slot=document.getElementById('evidence-'+id);
+    if(!slot || slot.dataset.ready)return;
+    slot.dataset.ready='true';slot.replaceChildren(el('p',claim.text),link(claim.name,claim.url));
   });
-  const response = await fetch('https://' + language + '.wikipedia.org/w/api.php?' + params, {signal});
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  const data = await response.json();
-  if (data.error) throw new Error(data.error.code);
-  return (data.query?.pages || []).filter(page => !('disambiguation' in (page.pageprops || {})) &&
-    musical.test((page.extract || '').slice(0,600))).sort((a,b) => a.index - b.index);
 }
-
-function showPage(page, language) {
-  const item = document.createElement('li');
-  const sections = page.extract.split(/^={2,} *(.*?) *={2,} *$/m);
-  const intro = sections[0].trim();
-  let context = '';
-  for (let i = 1; i < sections.length; i += 2) {
-    if (/inspiraci[oó]n|composici[oó]n|antecedentes|origen|significado|historia|background|writing|composition|inspiration/i.test(sections[i])) {
-      context = sections[i+1]?.trim().split(/\n+/).find(line => line.length > 65) || '';
-      if (context) break;
-    }
+async function read(candidate,control,alternates=[]) {
+  const {signal}=control;
+  const title=candidate.page.title;
+  heading.textContent=title;
+  choices.replaceChildren();answer.replaceChildren();
+  if(alternates.length) offer(alternates,control,'¿Buscabas otra canción con ese título?');
+  const blocks={};
+  for(const [kind,label] of [['meaning','De qué habla'],['origin','Qué la inspiró']]){
+    const section=el('section','');
+    const body=el('div','');body.id='evidence-'+kind;section.append(el('h3',label),body);answer.append(section);
+    blocks[kind]=body;
   }
-  const heading = document.createElement('h4');
-  heading.textContent = page.title;
-  const paragraph = document.createElement('p');
-  const passage = context || intro.split(/\n+/)[0];
-  const sentences = passage.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) || [passage];
-  paragraph.textContent = sentences.slice(0,3).join('').trim();
-  paragraph.lang = language;
-  const source = document.createElement('a');
-  source.href = 'https://' + language + '.wikipedia.org/?curid=' + page.pageid;
-  source.textContent = context ? 'Leer el contexto en Wikipedia' : 'Leer el artículo en Wikipedia';
-  if (language === 'en') source.textContent += ' (inglés)';
-  const listen = document.createElement('a');
-  listen.href = 'https://www.youtube.com/results?' + new URLSearchParams({search_query:page.title + ' ' + query.value.trim() + ' official audio'});
-  listen.textContent = 'Buscar grabaciones en YouTube';
-  item.append(heading, paragraph, source, document.createTextNode(' · '), listen);
-  articles.append(item);
+  research(title.replace(/\s*\([^()]+\)\s*$/,''));
+  statusText.textContent='Leyendo los pasajes sobre la letra y su composición…';
+  let best={};
+  try { best=await SongReader.passages(candidate,signal); } catch {}
+  if(signal.aborted)return;
+  await Promise.all(Object.entries(blocks).map(async ([kind,body])=>{
+    const p=best[kind];
+    if(!p){
+      if(!body.dataset.ready)body.append(el('p',kind==='origin'?'Las fuentes consultadas no identifican un hecho concreto que inspirase esta canción.':'Las fuentes consultadas no explican el significado de la letra con claridad.'));
+      return;
+    }
+    let text=p.passage;
+    let original=false;
+    try{text=await SongReader.translate(p,signal);}catch{original=true;}
+    if(signal.aborted)return;
+    body.dataset.ready='true';
+    const para=el('p',text);
+    if(original)para.lang='en';
+    body.replaceChildren(para);sources(body,p);
+    if(original)body.append(el('small',' Traducción no disponible.'));
+  }));
+  if(signal.aborted)return;
+  statusText.textContent=candidate.page.description || '';
+  const player=link('Buscar la grabación en YouTube','https://www.youtube.com/results?'+new URLSearchParams({search_query:title+' '+(candidate.page.description||'')+' official audio'}));
+  answer.append(player);
 }
-
-async function searchArticles(event) {
+function offer(rows,control,label){
+  choices.append(el('p',label));
+  for(const item of rows.slice(0,7)){
+    const button=el('button',item.page.title+(item.page.description?' · '+item.page.description:''));
+    button.type='button';button.addEventListener('click',()=>{const next=begin();read(item,next,rows.filter(r=>r!==item));});
+    choices.append(button);
+  }
+}
+async function submit(event){
   event.preventDefault();
+  const term=query.value.trim();if(!norm(term)){reset();return;}
   filter();
-  const term = normalize(query.value);
-  if (!term) { query.focus(); return; }
-  const visible = cards.filter(card => !card.hidden);
-  const exact = visible.find(card => normalize(card.querySelector('h3').textContent) === term);
-  if (exact || visible.length === 1) {
-    location.assign((exact || visible[0]).href);
-    return;
-  }
-  const controller = new AbortController();
-  currentRequest = controller;
-  articles.replaceChildren();
-  empty.hidden = true;
-  more.hidden = false;
-  document.querySelector('#wiki').open = false;
-  window.songResearch(document.querySelector('#research'), query.value.trim());
-  statusText.textContent = 'Buscando contexto…';
+  const local=cards.filter(c=>!c.hidden);
+  const exact=local.find(c=>norm(c.querySelector('h3').textContent)===norm(term));
+  if(exact || local.length===1){location.assign((exact||local[0]).href);return;}
+  const control=begin();
+  statusText.textContent='Identificando la canción…';
   more.scrollIntoView({block:'start'});
-  document.querySelector('#external').href = 'https://es.wikipedia.org/w/index.php?' + new URLSearchParams({search:term});
-  const timer = setTimeout(() => controller.abort(), 15000);
-  try {
-    let language = 'es';
-    let pages = await findPages(term, language, controller.signal);
-    if (!pages.length) {
-      language = 'en';
-      pages = await findPages(term, language, controller.signal);
+  try{
+    const rows=await SongReader.find(term,control.signal);
+    if(control.signal.aborted)return;
+    if(rows.length){
+      const tied=rows.filter(r=>Math.abs(r.score-rows[0].score)<3);
+      if(tied.length>1){statusText.textContent='';offer(rows,control,'Hay varias canciones. Elige la que quieres leer.');}
+      else await read(rows[0],control,rows.slice(1));
+    }else{
+      statusText.textContent='Prueba con el título y el artista para identificar la canción. Estas son las fuentes musicales encontradas para tu búsqueda.';
+      research(term);evidence.open=true;
     }
-    if (controller !== currentRequest || more.hidden) return;
-    const candidates = pages.slice(0,4);
-    if (candidates.length) {
-      const first = candidates[0];
-      const params = new URLSearchParams({action:'query', pageids:first.pageid, prop:'extracts', explaintext:'1', exsectionformat:'wiki', format:'json', formatversion:'2', origin:'*'});
-      try {
-        const response = await fetch('https://' + language + '.wikipedia.org/w/api.php?' + params, {signal:controller.signal});
-        if (response.ok) first.extract = (await response.json()).query?.pages?.[0]?.extract || first.extract;
-      } catch { /* The introductory text is already available. */ }
-    }
-    if (controller !== currentRequest || more.hidden) return;
-    candidates.forEach(page => showPage(page, language));
-    statusText.textContent = pages.length ? 'Contexto de Wikipedia para «' + query.value.trim() + '»' : 'No hemos encontrado una historia documentada. Prueba a añadir el nombre del artista.';
-  } catch {
-    if (controller === currentRequest && !more.hidden) statusText.textContent = 'La fuente externa no ha respondido. Puedes abrir la búsqueda directamente.';
-  } finally { clearTimeout(timer); }
+  }catch{
+    if(control.signal.aborted)return;
+    statusText.textContent='No se ha podido identificar la canción. Puedes volver a buscar o consultar las fuentes musicales que están respondiendo.';
+    research(term);evidence.open=true;
+  }
 }
-
-query.addEventListener('input', filter);
-window.addEventListener('pageshow', filter);
-document.querySelector('#search-form').addEventListener('submit', searchArticles);
-document.querySelector('#reset').addEventListener('click', () => {
-  query.value = '';
-  filter();
-  query.focus();
-});
+document.querySelector('#search-form').addEventListener('submit',submit);
+query.addEventListener('input',filter);
+document.querySelector('#reset').addEventListener('click',reset);
+document.querySelector('#restart').addEventListener('click',reset);
+window.addEventListener('pageshow',filter);

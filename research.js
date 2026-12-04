@@ -110,7 +110,7 @@
     const recording = [...doc.querySelectorAll('a[href]')].find(a => /^https:\/\/(song\.link|open\.spotify\.com\/track)\//.test(a.getAttribute('href')));
     return {passage, recording:recording?.getAttribute('href')};
   }
-  async function run(root, term, artist='') {
+  async function run(root, term, artist='', onClaim=()=>{}) {
     root._abort?.abort();
     const controller = new AbortController();
     root._abort = controller;
@@ -138,11 +138,13 @@
       note.append(document.createTextNode(passage+' '),link(post.name,post.url));
       note.lang = post.lang;
       findings.append(note);
+      if (post.lang === 'es') onClaim({text:passage,name:post.name,url:post.url});
       if (post.lang === 'en') {
         try {
           const translation = await spanish(passage,signal);
           if (translation && current()) {
             note.lang='es';
+            onClaim({text:translation,name:post.name,url:post.url});
             note.replaceChildren(document.createTextNode(translation+' '),link(post.name+' · traducción automática',post.url));
           }
         } catch { /* Readers can still see the attributed original. */ }
