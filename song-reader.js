@@ -48,7 +48,7 @@ const SongReader = (() => {
     let order=0;
     for(const node of doc.querySelectorAll('h2,h3,h4,p')) {
       if(node.tagName!=='P'){section=node.textContent;continue;}
-      if(node.closest('table,aside,figure,blockquote,li') || /chart|lista.s de [eé]xit|referenc|certifica|critica profesional|personnel|awards|recepci[oó]n|otras versiones|cover versions|video musical|music video/i.test(section)) continue;
+      if(node.closest('table,aside,figure,blockquote,li') || /chart|lista.s de [eé]xit|referenc|certifica|cr[ií]tica|reviews?|critical reception|reception|reseñas|valoraci[oó]n|impacto|legacy|legado|personnel|awards|recepci[oó]n|otras versiones|cover versions|video musical|music video/i.test(section)) continue;
       const links=[];
       for(const sup of node.querySelectorAll('sup')) {
         const id=sup.querySelector('a')?.hash?.slice(1);
@@ -65,6 +65,8 @@ const SongReader = (() => {
         if(sentence.length<40||sentence.length>730||/music video|video musical|videoclip|album cover|portada del|soundtrack album|the film is about/i.test(sentence)) continue;
         for(const [kind,re] of Object.entries(clues)){
           if(!re.test(sentence)) continue;
+          if(kind==='origin' && /(?:escribi[oó]|wrote|noted) (?:que|that)|critic|reseñ|review|periodista|journalist|magazine|periódico|revista/i.test(sentence)) continue;
+          if(kind==='origin' && !/inspir|a r[aá][ií]z|tras |al (?:ver|conocer|escuchar|perder)|mientras|cuando|despu[eé]s|durante|en memoria|en homenaje|para (?:su|una|un|la)|a su |a la memoria|sobre |recuerdo|grief|loss|written about|after |while |when |following|prompted|in response|came up with|in memory|tribute|for (his|her|the)|about (his|her|a |the )/i.test(sentence)) continue;
           const previous=sentences[i-1];
           const addContext=/^(él|ella|esto|este|esta|he |she |it |they |this |the latter)/i.test(sentence) && previous && previous.length<215;
           const passage=addContext?previous+' '+sentence:sentence;
