@@ -10,12 +10,29 @@ const norm = s => s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replac
 const el = (tag,text) => Object.assign(document.createElement(tag),{textContent:text});
 function link(label,url) {const a=el('a',label);a.href=url;return a;}
 let request;
+function near(a,b) {
+  if (a===b || b.startsWith(a)) return true;
+  if (a.length<4 || Math.abs(a.length-b.length)>1) return false;
+  let i=0,j=0,edits=0;
+  while(i<a.length && j<b.length) {
+    if(a[i]===b[j]){i++;j++;continue;}
+    if(++edits>1)return false;
+    if(a.length>=b.length)i++;
+    if(b.length>=a.length)j++;
+  }
+  return edits+a.length-i+b.length-j<=1;
+}
+function matches(term,card) {
+  const tokens=norm(card.dataset.search).split(' ');
+  const words=term.split(' ').filter(w=>!['de','del','el','la','las','los','por','by'].includes(w));
+  return words.every(w=>tokens.some(t=>near(w,t)));
+}
 function filter() {
   request?.abort();
   document.querySelector('#research')._abort?.abort();
   more.hidden=true;
   const term=norm(query.value);
-  for(const card of cards) card.hidden=!term.split(' ').every(w=>norm(card.dataset.search).includes(w));
+  for(const card of cards) card.hidden=!matches(term,card);
   document.querySelector('#empty').hidden=!term || cards.some(c=>!c.hidden);
   document.querySelector('#count').textContent='';
 }
