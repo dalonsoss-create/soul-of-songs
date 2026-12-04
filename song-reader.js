@@ -38,8 +38,8 @@ const SongReader = (() => {
       (other.page.langlinks||[]).some(l=>l.title===r.page.title)));
   }
   const clues = {
-    meaning: /\b(trata de|trata sobre|habla de|narra|relata|describe|cuenta la historia|se refiere a|alude a|met[aá]fora|significa|expresa|representa|critica|aborda|refleja|es una reflexi[oó]n|is about|song about|tells the story|deals with|refers to|metaphor for|reflects|describes|explores|written from the perspective|meaning of the song)\b/i,
-    origin: /\b(inspirad[ao]|inspiraci[oó]n|inspir[oó]|surgi[oó]|compuso|escribi[oó]|dedic[oó]|naci[oó]|inspired|inspiration|prompted|was grieving|came up with|began writing|started writing|idea for the song|wrote.{0,65}(after|while|when|about|as a|following|upon))\b/i
+    meaning: /(?:^|[^\p{L}])(trata de|trata sobre|habla de|narra|relata|describe|cuenta la historia|se refiere a|alude a|met[aá]fora|significa|expresa|representa|critica|aborda|refleja|es una reflexi[oó]n|is about|song about|tells the story|deals with|refers to|metaphor for|reflects|describes|explores|written from the perspective|meaning of the song|written about|es una despedida|le canta a|versa sobre|en memoria de|dedicada a|dedicado a|sobre la p[eé]rdida|habla sobre|es un homenaje|pays tribute|mourns|grieves|is a tribute|about the (?:loss|death|end|breakdown))(?=$|[^\p{L}])/iu,
+    origin: /(?:^|[^\p{L}])(inspirad[ao]|inspiraci[oó]n|inspir[oó]|surgi[oó]|compuso|escribi[oó]|dedic[oó]|naci[oó]|inspired|inspiration|prompted|was grieving|came up with|began writing|started writing|idea for the song|wrote.{0,65}(after|while|when|about|as a|following|upon)|was written (?:after|following|in response|about)|dealt with .*grief by writing|compuesta (?:en memoria|en homenaje|tras)|en memoria de|en homenaje a|a ra[ií]z de|tras la (?:p[eé]rdida|muerte|ruptura)|a su hijo|homenaje a|motiv[oó]|dedi[có]|surgió de)(?=$|[^\p{L}])/iu
   };
   function choose(html,lang,title,url) {
     const doc=new DOMParser().parseFromString(html,'text/html');
@@ -83,8 +83,20 @@ const SongReader = (() => {
     const {lang,page}=candidate;
     const versions=[[lang,page.title],...(page.langlinks||[]).map(l=>[l.lang,l.title])];
     const results=await Promise.allSettled(versions.map(async ([language,title])=>{
+      try {
       const data=await api(language,{action:'parse',page:title,redirects:1,prop:'text',disableeditsection:1},signal);
-      return choose(data.parse.text,language,title,'https://'+language+'.wikipedia.org/?curid='+data.parse.pageid);
+      const result=choose(data.parse.text,language,title,'https://'+language+'.wikipedia.org/?curid='+data.parse.pageid);
+      if(result.meaning.length || result.origin.length) return result;
+      } catch(error) { if(signal.aborted)throw error; }
+      const data=await api(language,{action:'query',titles:title,redirects:1,prop:'extracts',explaintext:1,exsectionformat:'wiki'},signal);
+      const entry=data.query.pages[0];
+      const doc=document.implementation.createHTMLDocument();
+      for(const line of (entry.extract||'').split(/\n+/)){
+        const heading=line.match(/^=+ *(.*?) *=+$/);
+        const node=doc.createElement(heading?'h2':'p');
+        node.textContent=heading?heading[1]:line;doc.body.append(node);
+      }
+      return choose(doc.body.innerHTML,language,title,'https://'+language+'.wikipedia.org/?curid='+entry.pageid);
     }));
     if(results.every(r=>r.status==='rejected')) throw Error('article unavailable');
     const best={};
