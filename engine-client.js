@@ -42,7 +42,7 @@
     let catalogue=[];
     try{catalogue=await catalog();}catch{}
     if(signal.aborted)return;
-    const saved=catalogue.filter(x=>norm(x.title+' '+x.credit).includes(norm(term))||norm(x.title)===norm(term.split(/ de /i)[0]));
+    const saved=catalogue.filter(x=>norm([x.title,x.credit,...(x.aliases||[])].join(' ')).includes(norm(term))||norm(x.title)===norm(term.split(/ de /i)[0]));
     for(const row of saved){
       const p=make('p','Historia disponible · ');const a=make('a',row.title+' · '+row.credit);a.href=row.path;p.append(a);results.append(p);
     }
@@ -85,7 +85,8 @@
       const rows=await catalog();
       if(norm(input.value)!==term)return;
       const row=rows.find(x=>norm(x.title)===term||[x.credit,...(x.aliases||[])].some(a=>norm(x.title+" de "+a)===term||norm(x.title+" "+a)===term));
-      if(row)location.assign(row.path);
+      if(row){location.assign(row.path);return;}
+      if(!document.querySelector('.card:not([hidden])'))await open();
     }catch{}
   });
 })();
