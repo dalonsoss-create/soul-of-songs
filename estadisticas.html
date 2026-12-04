@@ -1,0 +1,8 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Estadísticas · Soul of Songs</title><link rel="stylesheet" href="style.css?v=13"><main><a href="./">Soul of Songs</a><article><h1>El archivo en cifras</h1><p id="stats" role="status">Cargando…</p><p>Las solicitudes se cuentan al enviarlas desde GitHub. Las lecturas anónimas y las consultas que se resuelven en el navegador quedan fuera de este contador. El coste de uso es una estimación conservadora con el cambio y los impuestos de la compra. Las reservas cubren operaciones pendientes o sin confirmación.</p></article></main><script>
+fetch('engine/ledger.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(s=>{
+const jobs=Object.values(s.jobs),people=Object.values(s.requests),purchase=s.purchase;
+const money=m=>new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(purchase?m*purchase[1]/(purchase[0]*1000000):0);
+const amount=rows=>rows.reduce((n,j)=>n+j.amount,0);
+document.querySelector('#stats').textContent=people.length+' solicitudes · '+new Set(people).size+' usuarios solicitantes · '+Object.keys(s.catalog).length+' historias del motor y de la edición inicial · '+money(amount(jobs.filter(j=>j.status!=='reserved')))+' de uso estimado · '+money(amount(jobs.filter(j=>j.status==='reserved')))+' reservado · 30 € de presupuesto total.';
+}).catch(()=>{document.querySelector('#stats').textContent='Las estadísticas no están disponibles en este momento.'});
+</script></html>

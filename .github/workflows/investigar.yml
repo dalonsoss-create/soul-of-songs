@@ -1,0 +1,42 @@
+name: Investigar una canción
+on:
+  push:
+    paths: ["engine/*.py", ".github/workflows/investigar.yml"]
+  issues:
+    types: [opened]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s engine
+  research:
+    if: github.repository == 'dalonsoss-create/soul-of-songs' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.issue.title, 'Soul · '))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      issues: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python3 engine/research.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CREDIT_USD_CENTS: ${{ vars.CREDIT_USD_CENTS }}
+          PAID_EUR_CENTS: ${{ vars.PAID_EUR_CENTS }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: research-recovery-${{ github.run_id }}
+          path: ${{ runner.temp }}/soul-recovery.json
+          if-no-files-found: ignore
+          retention-days: 7

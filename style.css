@@ -111,3 +111,8 @@ summary { cursor: pointer }
 #answer p { margin: 8px 0; font: 1.16rem/1.65 Georgia,serif }
 #answer small { text-transform:none; letter-spacing:normal; font-weight:normal; color:var(--muted) }
 #more details { max-width:100%; margin:22px 0 } #choices button {display:block;margin:8px 0;text-align:left}
+
+#deep-search { margin: 14px auto 0; background: transparent; color: var(--pink); border: 0; text-decoration: underline; cursor:pointer }
+#investigator { max-width:760px; margin:24px auto; padding:24px 12px; scroll-margin-top:12px }
+#investigator a, .story article p a, footer a { color:var(--pink) }
+#investigator li { margin:14px 0 } #investigator button { cursor:pointer }
