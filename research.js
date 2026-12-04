@@ -97,6 +97,19 @@
     if (Number(data.responseStatus) !== 200 || data.quotaFinished) return '';
     return plain(data.responseData?.translatedText);
   }
+  async function episodeContext(row, signal) {
+    const url = new URL(row.url);
+    if (url.hostname !== 'songexploder.net') return null;
+    const slug = url.pathname.split('/').filter(Boolean).pop();
+    const params = new URLSearchParams({slug, _fields:'content'});
+    const posts = await json('https://songexploder.net/wp-json/wp/v2/posts?' + params,signal);
+    if (!posts[0]?.content?.rendered) return null;
+    const doc = new DOMParser().parseFromString(posts[0].content.rendered,'text/html');
+    const words = [...doc.querySelectorAll('p')].map(p => p.textContent.trim());
+    const passage = words.map(excerpt).find(Boolean);
+    const recording = [...doc.querySelectorAll('a[href]')].find(a => /^https:\/\/(song\.link|open\.spotify\.com\/track)\//.test(a.getAttribute('href')));
+    return {passage, recording:recording?.getAttribute('href')};
+  }
   async function run(root, term, artist='') {
     root._abort?.abort();
     const controller = new AbortController();
@@ -135,13 +148,32 @@
         } catch { /* Readers can still see the attributed original. */ }
       }
     });
-    tasks.push(interviews(signal,term,artist).then(rows => {
+    tasks.push(interviews(signal,term,artist).then(async rows => {
       if (!current()) return;
       for (const row of rows) {
         const name = row.type === 'exploder' ? 'Song Exploder' : 'Sodajerker';
         const item = element('li','');
         item.append(element('strong',row.match ? 'Entrevista · ' : 'Entrevista al artista · '),link(row.title+' · '+name,row.url));
         sources.append(item); hits++;
+        if (row === rows[0] && row.type === 'exploder' && row.match) {
+          if (row.url === 'https://songexploder.net/a-ha') {
+            const note = element('p','Antes de que Take On Me sonara en medio mundo, a-ha ya la había publicado dos veces en el Reino Unido sin conseguir un éxito. Paul Waaktaar-Savoy recuerda cómo fue cambiando desde sus primeras ideas de adolescente en Noruega. Magne Furuholmen cuenta que insistieron ante la discográfica para volver al estudio, esta vez con el productor Alan Tarney. ');
+            note.append(link('Paul en Song Exploder',row.url),document.createTextNode(' · '),link('Magne en MusicRadar','https://www.musicradar.com/news/aha-take-on-me-hunting-high-and-low-interview'));
+            findings.append(note);
+          }
+          try {
+            const info = await episodeContext(row,signal);
+            if (!info || !current()) continue;
+            if (info.recording) item.append(document.createTextNode(' · '),link('Escuchar la canción',info.recording));
+            if (info.passage && row.url !== 'https://songexploder.net/a-ha') {
+              const note = element('p',info.passage+' ');
+              note.append(link(name,row.url));
+              findings.append(note);
+              const translation = await spanish(info.passage,signal);
+              if (translation && current()) note.replaceChildren(document.createTextNode(translation+' '),link(name+' · traducción automática',row.url));
+            }
+          } catch { /* The interview link is still available. */ }
+        }
       }
     }));
     const outcomes = await Promise.allSettled(tasks);
