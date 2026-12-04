@@ -99,3 +99,8 @@ summary { cursor: pointer }
 .rain { background: radial-gradient(circle at 70% 66%,#ffb380 0 12%,transparent 12.5%), repeating-linear-gradient(110deg,transparent 0 12px,#e6a69855 13px 15px,transparent 16px 21px),linear-gradient(145deg,#46273b,#a34a44) }
 #more { margin-inline: auto } #more li { margin-bottom: 12px }
 #more details { max-width: none }
+#research, article > section { margin: 30px 0; border-top: 1px solid var(--line); padding: 18px 0 }
+#research ul, article > section ul { list-style: none; padding: 0 }
+#research li, article > section li { margin: 10px 0 }
+#research a, article > section a { color: var(--pink) }
+#research [role=status], article > section [role=status] { font: .95rem/1.5 system-ui; color: var(--muted) }

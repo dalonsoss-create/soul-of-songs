@@ -88,7 +88,9 @@ async function searchArticles(event) {
   articles.replaceChildren();
   empty.hidden = true;
   more.hidden = false;
-  statusText.textContent = 'Buscando el origen de la canción…';
+  document.querySelector('#wiki').open = false;
+  window.songResearch(document.querySelector('#research'), query.value.trim());
+  statusText.textContent = 'Buscando contexto…';
   more.scrollIntoView({block:'start'});
   document.querySelector('#external').href = 'https://es.wikipedia.org/w/index.php?' + new URLSearchParams({search:term});
   const timer = setTimeout(() => controller.abort(), 15000);
