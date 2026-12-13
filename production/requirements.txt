@@ -1,0 +1,5 @@
+piper-tts==1.9.0
+onnx==1.23.2
+opencv-python-headless==5.1.0.95
+Pillow>=11
+numpy>=2,<3
