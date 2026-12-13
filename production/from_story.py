@@ -35,7 +35,7 @@ class Paragraphs(HTMLParser):
             self.text = None
 
 
-def from_story(title, model, output):
+def from_story(title, model, output, thumbnail=None):
     entries=json.loads((ROOT/'investigaciones.json').read_text())
     matches=[e for e in entries if title.casefold() in (e['title'].casefold(), e['id'].casefold())]
     if len(matches)!=1:
@@ -46,7 +46,7 @@ def from_story(title, model, output):
         work=Path(directory)
         for file in production.glob('*/episode.json'):
             if json.loads(file.read_text())['story_id']==story['id']:
-                render(file,model,output,work)
+                render(file,model,output,work,thumbnail=thumbnail)
                 return
         parser=Paragraphs()
         parser.feed((ROOT/story['path']).read_text())
@@ -68,7 +68,7 @@ def from_story(title, model, output):
             if 45<=timeline['duration']<=60:
                 file=work/'episode.json'
                 file.write_text(json.dumps(episode,ensure_ascii=False))
-                render(file,model,output,work,use_timeline=True)
+                render(file,model,output,work,use_timeline=True,thumbnail=thumbnail)
                 return
             count+=1 if timeline['duration']<45 else -1
         raise ValueError("Supply a curated episode.json to fit the 45–60 second slot")
@@ -79,5 +79,6 @@ if __name__=='__main__':
     parser.add_argument('title')
     parser.add_argument('model',type=Path)
     parser.add_argument('output',type=Path)
+    parser.add_argument('--thumbnail',type=Path)
     args=parser.parse_args()
-    from_story(args.title,args.model,args.output)
+    from_story(args.title,args.model,args.output,args.thumbnail)

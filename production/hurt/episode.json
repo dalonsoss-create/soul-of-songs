@@ -1,5 +1,7 @@
 {
   "title": "Hurt",
+  "author": "Trent Reznor",
+  "performer": "Johnny Cash",
   "story_id": "ca56bd56-0e88-35f3-aec2-12eb8e9c739e",
   "pronunciation": {
     "Trent": "Trent",
@@ -62,5 +64,17 @@
     "https://www.johnnycash.com/video/johnny-cash-hurt/",
     "https://www.theninhotline.com/news/permalink/1046019679",
     "https://www.youtube.com/watch?v=0BqJNEV9QVE&t=476s"
-  ]
+  ],
+  "vertical_framing": {
+    "01": 0.22,
+    "02": 0.46,
+    "03": 0.12,
+    "04": 0.24,
+    "05": 0.12,
+    "06": 0.09,
+    "07": 0.05,
+    "08": 0.12,
+    "09": 0.48,
+    "10": 0.52
+  }
 }

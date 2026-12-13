@@ -1,16 +1,20 @@
-# Producción de Shorts · Soul of Songs
+# Vídeos horizontales de Soul of Songs
 
-Producción local sin claves, suscripciones ni publicación automática. Desde la raíz del repositorio, con Python 3.11 o posterior, FFmpeg con libass/libx264, fontconfig y las fuentes Lora y DM Sans instaladas:
+Producción local sin claves, suscripciones ni publicación automática. Desde la raíz del repositorio, con Python 3.11 o posterior, FFmpeg con libx264, fontconfig y las fuentes Playfair Display y DM Sans instaladas:
 
 ```sh
 python -m venv production/.venv
 . production/.venv/bin/activate
 pip install -r production/requirements.txt
 python production/prepare_voice.py production/models
-python production/from_story.py Hurt production/models/narrator.onnx Hurt.mp4
+python production/from_story.py Hurt production/models/narrator.onnx Hurt.mp4 --thumbnail Hurt-portada.jpg
 ```
 
 El último comando acepta un título exacto o un identificador de investigaciones.json. Primero busca un guion dirigido. Para otra historia, por ejemplo Suzanne, monta un extracto consecutivo de sus párrafos, ajusta el número de frases a la duración real y usa las cuatro ilustraciones ambientales comunes. La selección automática es un primer montaje editorial. Si no hay un corte entre 45 y 60 segundos, pide un guion específico.
+
+## Portada y subtítulos
+
+El primer plano se compone como una portada en 16:9. Incluye «La historia de la canción», el título, el autor y el intérprete de la grabación. La opción `--thumbnail` guarda esa misma composición en JPG sin el subtítulo de la pregunta inicial. En los planos siguientes se mantienen los créditos arriba y se pinta cada subtítulo completo dentro de un único bloque, a resolución nativa. El montaje mide los caracteres y reserva márgenes para las dos líneas. Los campos `author` y `performer` identifican la versión concreta. En fichas antiguas se recuperan los créditos de la historia y, si hay una única interpretación recomendada, del enlace «Volver a escuchar».
 
 ## Dirección por episodio
 
@@ -20,7 +24,7 @@ Copiar la estructura de hurt/episode.json y su carpeta art. Cada fila de scenes 
 python production/render.py production/hurt/episode.json production/models/narrator.onnx Hurt.mp4 --work /tmp/sos-hurt
 ```
 
-Los archivos de trabajo pueden reutilizarse con --reuse-voice si el guion es idéntico. Sonido AAC estéreo a 48 kHz, mezcla objetivo de −16 LUFS, H.264 a 25 fps y 1080 × 1920. La cortinilla sonora se genera con score.py y no usa fragmentos de canciones. La velocidad, las pausas y el timbre se controlan en narrate.py. Las fuentes documentales del episodio están en episode.json.
+Los archivos de trabajo pueden reutilizarse con `--reuse-voice` si el guion y el orden de las imágenes son idénticos. Si ya existe un MP4 con la mezcla final, `--master-audio anterior.mp4` junto con esos tiempos copia su pista de audio. El campo opcional `vertical_framing` mueve el recorte de cada ilustración desde su borde superior (0) al inferior (1). Sonido AAC estéreo a 48 kHz, mezcla objetivo de −16 LUFS, H.264 a 25 fps y 1920 × 1080. La cortinilla sonora se genera con score.py y no usa fragmentos de canciones. La velocidad, las pausas y el timbre se controlan en narrate.py. Las fuentes documentales del episodio están en episode.json.
 
 ## Voz y derechos
 

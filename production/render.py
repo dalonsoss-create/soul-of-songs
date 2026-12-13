@@ -1,139 +1,145 @@
-"""Render one stored Soul of Songs story and its editorial scene list."""
+"""Render a 16:9 Soul of Songs film from an archived story and editorial cues."""
 import argparse
 import bisect
+from html import unescape
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
 import cv2
 import numpy as np
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image
 
+from landscape import SIZE, artboard, caption, header, paste_layer
 from narrate import narrate
 from score import score
 
 FPS = 25
-WIDTH, HEIGHT = 720, 1280
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def artboard(path):
-    art = Image.open(path).convert("RGB")
-    background = ImageOps.fit(art,(WIDTH, HEIGHT)).filter(ImageFilter.GaussianBlur(40))
-    canvas = np.asarray(background).astype(float) * .19 + [5, 4, 5]
-    image_height = round(WIDTH * art.height / art.width)
-    portrait = np.asarray(art.resize((WIDTH, image_height), Image.Resampling.LANCZOS))
-    top = 102
-    bottom = min(HEIGHT, top+image_height)
-    y = np.arange(bottom-top)
-    fade = np.minimum(np.clip(y/58,0,1), np.clip((image_height-y)/110,0,1))
-    fade = (fade*fade*(3-2*fade))[:,None,None]
-    canvas[top:bottom] = canvas[top:bottom]*(1-fade) + portrait[:bottom-top]*fade
-    return cv2.cvtColor(canvas.clip(0,255).astype('uint8'), cv2.COLOR_RGB2BGR)
+def credits(episode, story, article):
+    author = episode.get("author") or story.get("credit", "").removeprefix("Letra y música de ").strip()
+    performer = episode.get("performer")
+    if not performer:
+        # Only the named performance in the archive's listening section is a credit.
+        listen = article.partition("Volver a escuchar")[2].partition("</aside>")[0]
+        names = {unescape(name.strip()) for name in re.findall(r"▶\s*([^<>]+)</a>", listen)}
+        if len(names) == 1:
+            performer = names.pop()
+    if not author or not performer:
+        raise ValueError("Set the author and performer of this specific recording in episode.json")
+    return author, performer
 
 
-def stamp(seconds):
-    centis = int(round(100*seconds))
-    return f"{centis//360000}:{centis//6000%60:02}:{centis//100%60:02}.{centis%100:02}"
+def check_script(episode, timeline):
+    sentences = [sentence for scene in episode["scenes"] for sentence in scene[1:]]
+    expected = " ".join(" ".join(sentences).replace("|", " ").split())
+    actual = " ".join(text for _, _, text in timeline["cues"])
+    if expected != actual:
+        raise ValueError("Cached narration and current script differ")
+    if [scene[0] for scene in episode["scenes"]] != [art for art, _ in timeline["scenes"]]:
+        raise ValueError("Cached scene order and current episode differ")
+    previous = 0
+    for start, end, _ in timeline["cues"]:
+        if not (previous <= start < end <= timeline["duration"]):
+            raise ValueError("Invalid subtitle timing")
+        previous = end
 
 
-def subtitles(work, timeline):
-    header = """[Script Info]
-ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
-WrapStyle: 0
-ScaledBorderAndShadow: yes
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Body,Lora,83,&H00F3F4FF,&H000000FF,&H00130F10,&H80000000,0,0,0,0,100,100,0,0,1,1,1,4,0,0,0,1
-Style: Brand,DM Sans,33,&H00F3F0FB,&H000000FF,&H00222222,&H70000000,-1,0,0,0,100,100,1,0,1,0,1,7,0,0,0,1
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    entries = [header]
-    def event(start, end, style, value):
-        entries.append(f"Dialogue: 0,{stamp(start)},{stamp(end)},{style},,0,0,0,,{value}\n")
-    duration = timeline["duration"]
-    event(0,duration,"Brand",r"{\pos(125,69)}Soul of Songs")
-    event(0,duration,"Brand",r"{\pos(72,77)\p1\1c&H6953EE&}m 0 0 l 5 0 5 15 0 15 m 9 -5 l 14 -5 14 20 9 20 m 18 -10 l 23 -10 23 25 18 25 m 27 -3 l 32 -3 32 18 27 18")
-    event(0,duration,"Brand",r"{\pos(82,1211)\p1\1c&H6953EE&}m 0 0 l 66 0 66 6 0 6")
-    from PIL import ImageFont
-    fontpath = subprocess.check_output(['fc-match','-f','%{file}','Lora']).decode()
-    font = ImageFont.truetype(fontpath,72)
-    for start,end,phrase in timeline["cues"]:
-        lines = [""]
-        for word in phrase.split():
-            test = (lines[-1]+" "+word).strip()
-            if lines[-1] and font.getlength(test)>835:
-                lines.append(word)
-            else:
-                lines[-1]=test
-        for line_num,line in enumerate(lines):
-            event(start,end,"Body",r"{\an7\pos(78,"+str(1260+line_num*99)+")}" + line)
-    (work/"sub.ass").write_text("".join(entries))
+def camera(image, index, clock, start, end):
+    width, height = SIZE
+    progress = float(np.clip((clock-start)/(end-start), 0, 1))
+    progress = progress * progress * (3-2*progress)
+    zoom = 1 + .042 * (1-progress if index % 2 else progress)
+    center = (width * (.70 if index == 0 else .50), height*.45)
+    matrix = cv2.getRotationMatrix2D(center, 0, zoom)
+    return cv2.warpAffine(image, matrix, SIZE, borderMode=cv2.BORDER_REPLICATE)
 
 
-def render(episode_path, model, output, work, use_timeline=False):
-    episode=json.loads(episode_path.read_text())
-    archive=json.loads((ROOT/"investigaciones.json").read_text())
-    story=next(s for s in archive if s["id"]==episode["story_id"])
-    if not (ROOT/story["path"]).is_file() or story["title"]!=episode["title"]:
+def render(episode_path, model, output, work, use_timeline=False, thumbnail=None, master_audio=None):
+    episode = json.loads(episode_path.read_text())
+    archive = json.loads((ROOT / "investigaciones.json").read_text())
+    story = next(s for s in archive if s["id"] == episode["story_id"])
+    if episode["title"] != story["title"]:
         raise ValueError("Episode must match an archived story")
-    timeline = (json.loads((work/"timeline.json").read_text()) if use_timeline
-                else narrate(episode,model,work))
-    duration=timeline["duration"]
+    author, performer = credits(episode, story, (ROOT/story["path"]).read_text())
+    if master_audio and not use_timeline:
+        raise ValueError("Keep the original timing when using an existing audio master")
+    timeline = (json.loads((work / "timeline.json").read_text()) if use_timeline
+                else narrate(episode, model, work))
+    check_script(episode, timeline)
+    duration = timeline["duration"]
     if not 45 <= duration <= 60:
         raise ValueError(f"Revise script or pacing: {duration:.1f} seconds")
-    subtitles(work,timeline)
-    score(work/"score.wav",duration)
-    scenes=timeline["scenes"]
-    images=[artboard(episode_path.parent/"art"/(art+".jpg")) for art,_ in scenes]
-    starts=[s for _,s in scenes]
-    ends=starts[1:]+[duration]
-    def camera(i, clock):
-        progress=np.clip((clock-starts[i])/(ends[i]-starts[i]),0,1)
-        progress=progress*progress*(3-2*progress)
-        zoom=1.015+.052*(progress if i%2==0 else 1-progress)
-        matrix=cv2.getRotationMatrix2D((WIDTH*.5,HEIGHT*.36),0,zoom)
-        return cv2.warpAffine(images[i],matrix,(WIDTH,HEIGHT),borderMode=cv2.BORDER_REPLICATE)
-    audio = ("[1:a]highpass=f=65,equalizer=f=210:t=q:w=1:g=1.1,"
-             "acompressor=threshold=0.15:ratio=2:attack=16:release=120,"
-             "pan=stereo|c0=c0|c1=c0[voice];"
-             "[2:a]volume=0.43[bed];[voice][bed]amix=inputs=2:duration=first:normalize=0,"
-             "loudnorm=I=-16:LRA=7:TP=-1.5,aresample=48000[a]")
-    command=["ffmpeg","-v","error","-y","-f","rawvideo","-pix_fmt","bgr24",
-             "-s",f"{WIDTH}x{HEIGHT}","-r",str(FPS),"-i","pipe:0","-i","voice.wav","-i","score.wav",
-             "-filter_complex_threads","2","-filter_complex",
-             "[0:v]scale=1080:1920:flags=lanczos,setsar=1,ass=sub.ass[v];"+audio,
-             "-map","[v]","-map","[a]","-c:v","libx264","-threads","4","-preset","veryfast",
-             "-crf","17","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart",
-             "-metadata","title="+episode["title"]+" · Soul of Songs",str(output.resolve())]
+
+    opening = header(episode["title"], author, performer, True, ROOT/"icon-192.png")
+    running = header(episode["title"], author, performer, False, ROOT/"icon-192.png")
+    captions = [caption(text) for _, _, text in timeline["cues"]]
+    cue_starts = [start for start, _, _ in timeline["cues"]]
+    starts = [start for _, start in timeline["scenes"]]
+    ends = starts[1:] + [duration]
+    focus = episode.get("vertical_framing", {})
+    images = [artboard(episode_path.parent / "art" / (art+".jpg"), focus.get(art, .35), i==0)
+              for i, (art, _) in enumerate(timeline["scenes"])]
+    if thumbnail:
+        cover = Image.fromarray(images[0])
+        paste_layer(cover, opening)
+        cover.save(thumbnail, quality=94, optimize=True)
+
+    command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+               "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS), "-i", "pipe:0"]
+    if master_audio:
+        command += ["-i", str(master_audio.resolve()), "-map", "0:v", "-map", "1:a:0", "-c:a", "copy"]
+    else:
+        score(work / "score.wav", duration)
+        audio = ("[1:a]highpass=f=65,equalizer=f=210:t=q:w=1:g=1.1,"
+                 "acompressor=threshold=0.15:ratio=2:attack=16:release=120,"
+                 "pan=stereo|c0=c0|c1=c0[voice];"
+                 "[2:a]volume=0.43[bed];[voice][bed]amix=inputs=2:duration=first:normalize=0,"
+                 "loudnorm=I=-16:LRA=7:TP=-1.5,aresample=48000[a]")
+        command += ["-i", "voice.wav", "-i", "score.wav", "-filter_complex", audio,
+                    "-map", "0:v", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+    command += ["-vf", "scale=out_color_matrix=bt709,setsar=1,format=yuv420p",
+                "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709",
+                "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "17",
+                "-movflags", "+faststart", "-metadata", "title="+episode["title"]+" · Soul of Songs",
+                str(output.resolve())]
+
     cv2.setNumThreads(2)
-    with subprocess.Popen(command,stdin=subprocess.PIPE,cwd=work) as encoder:
-        for frame_num in range(math.ceil(duration*FPS)):
-            clock=frame_num/FPS
-            i=bisect.bisect_right(starts,clock)-1
-            frame=camera(i,clock)
-            fade=(clock-starts[i])/.28
-            if i and fade<1:
-                frame=cv2.addWeighted(camera(i-1,clock),1-fade,frame,fade,0)
+    with subprocess.Popen(command, stdin=subprocess.PIPE, cwd=work) as encoder:
+        for frame_num in range(math.ceil(duration * FPS)):
+            clock = frame_num / FPS
+            index = bisect.bisect_right(starts, clock)-1
+            background = camera(images[index], index, clock, starts[index], ends[index])
+            fade = (clock-starts[index]) / .28
+            if index and fade < 1:
+                previous = camera(images[index-1], index-1, clock, starts[index-1], ends[index-1])
+                background = cv2.addWeighted(previous, 1-fade, background, fade, 0)
+            frame = Image.fromarray(background)
+            paste_layer(frame, running if index else opening)
+            cue = bisect.bisect_right(cue_starts, clock)-1
+            if cue >= 0 and clock < timeline["cues"][cue][1]:
+                paste_layer(frame, captions[cue])
             encoder.stdin.write(frame.tobytes())
         encoder.stdin.close()
         if encoder.wait():
             raise RuntimeError("FFmpeg export failed")
 
 
-if __name__=="__main__":
-    parser=argparse.ArgumentParser()
-    for arg in ("episode","model","output"):
-        parser.add_argument(arg,type=Path)
-    parser.add_argument("--work",type=Path)
-    parser.add_argument("--reuse-voice",action="store_true")
-    args=parser.parse_args()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    for arg in ("episode", "model", "output"):
+        parser.add_argument(arg, type=Path)
+    parser.add_argument("--work", type=Path)
+    parser.add_argument("--reuse-voice", action="store_true")
+    parser.add_argument("--thumbnail", type=Path)
+    parser.add_argument("--master-audio", type=Path)
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temporary:
-        work=args.work or Path(temporary)
-        work.mkdir(parents=True,exist_ok=True)
-        render(args.episode,args.model,args.output,work,args.reuse_voice)
+        work = args.work or Path(temporary)
+        work.mkdir(parents=True, exist_ok=True)
+        render(args.episode, args.model, args.output, work, args.reuse_voice, args.thumbnail, args.master_audio)
